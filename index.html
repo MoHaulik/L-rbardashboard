@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LærbarXR Teacher Dashboard</title>
+    <!-- JSZip for reading session .zip files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        :root{
+          --bg:#f8f9fa;
+          --surface:#ffffff;
+          --border:#e1e4e8;
+          --text:#24292f;
+          --accent:#0969da;
+          --accent-hover:#0860ca;
+          --green:#1a7f37;
+          --red:#d1242f;
+          --muted:#6e7781;
+          --grid:#e8eaed;
+          --shadow:0 1px 3px rgba(31,35,40,0.12);
+          --shadow-lg:0 8px 24px rgba(140,149,159,0.2);
+        }
+        body{
+          font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+          background:var(--bg);color:var(--text);height:100vh;overflow:hidden
+        }
+
+        /* Layout */
+        .app{display:flex;height:100vh}
+        .panel{
+            width:380px; /* Matched builder width */
+            background:var(--surface);
+            border-right:1px solid var(--border);
+            display:flex;
+            flex-direction:column;
+            box-shadow:var(--shadow)
+        }
+        .canvas-wrap{
+            flex:1;
+            position:relative;
+            overflow:hidden;
+            background:var(--bg);
+            background-image:radial-gradient(circle,#d4d4d8 1px,transparent 1px);
+            background-size:20px 20px;
+        }
+        .canvas{
+            width:100%;height:100%;position:relative;
+            overflow-y:auto;
+            /* Remove padding to allow full-width header */
+        }
+
+        /* Panel Sections */
+        .panel-header{padding:20px;border-bottom:1px solid var(--border)}
+        .panel-header h1{font-size:20px;font-weight:600;margin-bottom:4px}
+        .panel-header p{font-size:13px; color:var(--muted)}
+        .panel-content{flex:1;overflow-y:auto;padding:16px}
+        .panel-footer{padding:16px;border-top:1px solid var(--border);background:#fafbfc}
+
+        /* Buttons & Inputs */
+        .btn{
+          background:var(--accent);border:none;border-radius:6px;padding:8px 16px;
+          color:#fff;cursor:pointer;font-size:13px;font-weight:500;
+          transition:all 0.2s;display:inline-flex;align-items:center;justify-content:center;gap:6px
+        }
+        .btn:hover{background:var(--accent-hover);transform:translateY(-1px);box-shadow:var(--shadow)}
+        .btn.secondary{background:transparent;border:1px solid var(--border);color:var(--text)}
+        .btn.secondary:hover{background:#f6f8fa;border-color:var(--accent)}
+        .btn.success{background:var(--green)}
+        .btn:disabled{opacity:0.5;cursor:not-allowed}
+        
+        input[type="file"] { display: none; }
+        .file-upload-label {
+            display: block; width: 100%; text-align: center;
+        }
+
+        label{
+          display:block;margin:0 0 6px;font-size:12px;font-weight:600;color:var(--text)
+        }
+
+        .field-group{
+          background:var(--surface);border:1px solid var(--border);
+          border-radius:8px;padding:16px;margin-bottom:16px
+        }
+        .field-group h3{font-size:14px;font-weight:600;margin-bottom:12px;color:var(--text)}
+        
+        /* Session Controls */
+        #session-controls {
+            margin-top: 12px;
+        }
+
+        /* Live Session List */
+        .session-list {
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        .session-item {
+            background: #f6f8fa;
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 16px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .session-item:hover {
+            border-color: var(--accent-hover);
+            background: #f0f6ff;
+        }
+        .session-item.selected {
+            border-color: var(--accent);
+            background: #e6f0ff;
+            box-shadow: 0 0 0 3px rgba(9,105,218,0.1);
+        }
+        .session-item h4 {
+            font-size: 14px; font-weight: 600; color: var(--text);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .session-meta {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 12px; color: var(--muted); margin-top: 8px;
+        }
+        .join-code {
+            font-weight: 600; color: var(--accent); letter-spacing: 1px;
+        }
+
+        /* Participant Grid */
+        .participant-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 16px;
+            padding: 24px; /* Add padding here instead of canvas */
+        }
+        .participant-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            transition: all 0.3s;
+        }
+        .participant-card-content {
+            padding: 16px;
+        }
+        .participant-header {
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .participant-name {
+            font-size: 16px; font-weight: 600; color: var(--text);
+        }
+        .participant-status {
+            font-size: 11px; font-weight: 500;
+            padding: 4px 10px; border-radius: 12px;
+            display: flex; align-items: center; gap: 4px;
+        }
+        .status-ready { background-color: #f3f4f6; color: #4b5563; }
+        .status-active { background-color: #dcfce7; color: #15803d; }
+        .status-inactive { background-color: #fef9c3; color: #a16207; }
+        .status-done { background-color: #dbeafe; color: #1d4ed8; }
+        
+        .participant-status svg { width: 14px; height: 14px; }
+
+        .participant-info {
+            margin-top: 12px;
+            font-size: 13px; color: var(--muted);
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        .info-item {
+            display: flex; align-items: center; gap: 8px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .info-item svg { width: 14px; height: 14px; flex-shrink: 0; }
+        .info-item span { overflow: hidden; text-overflow: ellipsis; }
+        .info-item .video-name {
+            font-style: italic;
+            color: var(--muted);
+            margin-left: 22px; /* Indent under node title */
+            font-size: 12px;
+        }
+
+        /* Placeholder */
+        .placeholder {
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            height: 100%; text-align: center;
+            color: var(--muted);
+        }
+        .placeholder svg {
+            width: 48px; height: 48px; margin-bottom: 16px;
+        }
+        .placeholder h2 {
+            font-size: 18px; font-weight: 600; color: var(--text);
+        }
+        .placeholder p {
+            font-size: 14px; margin-top: 4px;
+        }
+        .placeholder .join-code {
+            font-size: 20px;
+            padding: 8px 16px;
+            background: var(--surface);
+            border: 1px dashed var(--border);
+            border-radius: 8px;
+            margin-top: 16px;
+        }
+        
+        /* Monitor Header */
+        .monitor-header {
+            padding: 16px 24px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .monitor-header h2 {
+            font-size: 18px;
+            font-weight: 600;
+        }
+        .monitor-header .btn.success {
+            font-size: 14px;
+            padding: 10px 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- Left Panel -->
+        <div class="panel">
+            <div class="panel-header">
+                <h1>LærbarXR Dashboard</h1>
+                <p>Monitor live sessions and participants</p>
+            </div>
+            
+            <div class="panel-content">
+                <!-- Start Session -->
+                <div class="field-group">
+                    <h3>Start New Session</h3>
+                    <input type="file" id="session-file-input" accept=".zip" onchange="App.handleFileUpload(event)">
+                    <label for="session-file-input" class="btn success file-upload-label" style="width: 100%;">
+                        <!-- SVG for Upload -->
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                        <span>Upload & Start Session (.zip)</span>
+                    </label>
+                </div>
+
+                <!-- Live Sessions List -->
+                <div class="field-group">
+                    <h3>Live Sessions</h3>
+                    <div id="session-list" class="session-list">
+                        <!-- No sessions placeholder -->
+                        <p id="no-sessions-msg" style="font-size: 12px; color: var(--muted); text-align: center; padding: 16px 0;">
+                            Upload a session to begin monitoring.
+                        </p>
+                    </div>
+                    <!-- Controls for selected session -->
+                    <div id="session-controls"></div>
+                </div>
+            </div>
+            
+            <div class="panel-footer">
+                <p style="font-size: 12px; color: var(--muted); text-align: center;">
+                    LærbarXR Teacher v1.0.0
+                </p>
+            </div>
+        </div>
+        
+        <!-- Main Canvas Area -->
+        <div class="canvas-wrap">
+            <div id="canvas" class="canvas">
+                <!-- Participant grid or placeholder will be rendered here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Status Toast -->
+    <div class="status" id="status"></div>
+
+    <script>
+        // --- App State ---
+        const AppState = {
+            currentView: 'monitor',
+            liveSessions: [], // Holds all running sessions
+            selectedSessionId: null,
+            simulationInterval: null,
+            simulationIntervalSpeed: 2000 // Update every 2 seconds
+        };
+
+        // --- SVG Icons (for dynamic rendering) ---
+        const ICONS = {
+            users: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 016-6h6a6 6 0 016 6v1h-3M16 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>`,
+            clock: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
+            video: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M4 5h11a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z"></path></svg>`,
+            progress: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg>`, // New Icon
+            ready: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
+            active: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
+            inactive: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
+            done: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`,
+            placeholder: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.636 18.364a9 9 0 010-12.728m12.728 0a9 9 0 010 12.728m-9.9-2.829a5 5 0 010-7.07m7.07 0a5 5 0 010 7.07m-7.07 0l-2.829-2.829m12.728 0l2.829 2.829M12 12a1 1 0 11-2 0 1 1 0 012 0z"></path></svg>`
+        };
+
+        // --- DOM Elements ---
+        const canvas = document.getElementById('canvas');
+        const sessionList = document.getElementById('session-list');
+        const noSessionsMsg = document.getElementById('no-sessions-msg');
+        const sessionControls = document.getElementById('session-controls');
+        
+        // --- Core App Logic ---
+        const App = {
+            init: function() {
+                App.renderMonitorView(); // Render initial placeholder
+                App.startSimulation(); // Start global simulation
+            },
+
+            /**
+             * Handles the file upload event
+             */
+            handleFileUpload: async function(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+
+                App.showStatus('Loading session...');
+                
+                try {
+                    const zip = await JSZip.loadAsync(file);
+                    
+                    const htmlFile = zip.file('index.html');
+                    if (!htmlFile) throw new Error('index.html not found in zip.');
+                    
+                    const htmlContent = await htmlFile.async('string');
+                    const flowRegex = /const\s+flow\s*=\s*(\{[\s\S]*?\});/;
+                    const match = htmlContent.match(flowRegex);
+                    
+                    if (!match || !match[1]) throw new Error('Could not find session data in index.html.');
+                    
+                    const flow = (new Function(`return ${match[1]}`))();
+                    if (!flow || !flow.nodes || !flow.startNode) throw new Error('Session data is invalid.');
+                    
+                    App.startNewLiveSession(flow);
+
+                } catch (err) {
+                    console.error('Failed to load session:', err);
+                    App.showStatus(`Error: ${err.message}`, true);
+                }
+                
+                // Clear the file input
+                event.target.value = null;
+            },
+            
+            /**
+             * Creates a new live session from the parsed flow
+             */
+            startNewLiveSession: function(flow) {
+                const newSession = {
+                    ...flow, // Copy title, nodes, etc.
+                    id: `live-${Date.now()}`, // Unique ID for this live instance
+                    joinCode: Math.random().toString(36).substr(2, 6).toUpperCase(),
+                    participants: [],
+                    sessionLog: [], // For storing event data
+                    maxParticipants: 15,
+                    startTime: Date.now(),
+                    status: 'Waiting' // New session status
+                };
+
+                AppState.liveSessions.push(newSession);
+                App.selectSession(newSession.id);
+                App.renderSessionList();
+                App.showStatus(`Session "${newSession.title}" started!`);
+            },
+
+            /**
+             * Selects a session to monitor
+             */
+            selectSession: function(sessionId) {
+                AppState.selectedSessionId = sessionId;
+                App.renderSessionList();
+                App.renderMonitorView();
+            },
+
+            /**
+             * Renders the list of live sessions in the left panel
+             */
+            renderSessionList: function() {
+                // Clear controls first
+                sessionControls.innerHTML = '';
+                
+                if (AppState.liveSessions.length === 0) {
+                    noSessionsMsg.style.display = 'block';
+                    sessionList.innerHTML = ''; // Clear list
+                } else {
+                    noSessionsMsg.style.display = 'none';
+                    let content = '';
+                    AppState.liveSessions.forEach(session => {
+                        const isSelected = session.id === AppState.selectedSessionId;
+                        content += `
+                            <div class="session-item ${isSelected ? 'selected' : ''}" data-session-id="${session.id}">
+                                <h4>${session.title}</h4>
+                                <div class="session-meta">
+                                    <span>${ICONS.users} ${session.participants.length} / ${session.maxParticipants}</span>
+                                    <span class="join-code">${session.joinCode}</span>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    sessionList.innerHTML = content;
+
+                    // Add event listeners
+                    sessionList.querySelectorAll('.session-item').forEach(item => {
+                        item.addEventListener('click', (e) => {
+                            App.selectSession(e.currentTarget.dataset.sessionId);
+                        });
+                    });
+                    
+                    // Add "End Session" button if a session is selected
+                    if (AppState.selectedSessionId) {
+                        sessionControls.innerHTML = `
+                            <button id="end-session-btn" class="btn" style="width: 100%; background: var(--red);">
+                                End & Download Results
+                            </button>
+                        `;
+                        document.getElementById('end-session-btn').addEventListener('click', App.endSelectedSession);
+                    }
+                }
+            },
+            
+            /**
+             * Ends the currently selected session and downloads data
+             */
+            endSelectedSession: function() {
+                if (!AppState.selectedSessionId) return;
+                
+                const session = AppState.liveSessions.find(s => s.id === AppState.selectedSessionId);
+                if (!session) return;
+
+                App.showStatus(`Ending session and downloading results...`);
+                
+                // Trigger download
+                App.downloadSessionData(session);
+                
+                // Remove from state
+                AppState.liveSessions = AppState.liveSessions.filter(s => s.id !== AppState.selectedSessionId);
+                AppState.selectedSessionId = null;
+                
+                // Re-render
+                App.renderSessionList();
+                App.renderMonitorView(); // Will show placeholder
+            },
+
+            /**
+             * Renders the monitor grid for the selected session
+             */
+            renderMonitorView: function() {
+                const session = AppState.liveSessions.find(s => s.id === AppState.selectedSessionId);
+                
+                if (!session) {
+                    canvas.innerHTML = `
+                        <div class="placeholder">
+                            ${ICONS.placeholder}
+                            <h2>No Session Selected</h2>
+                            <p>Upload a new session or select a live one from the panel.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                if (session.participants.length === 0 && session.status === 'Waiting') {
+                     canvas.innerHTML = `
+                        <div class="placeholder">
+                            ${ICONS.placeholder}
+                            <h2>Waiting for participants...</h2>
+                            <p>Share this join code to get started:</p>
+                            <div class="join-code">${session.joinCode}</div>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                let header = '';
+                // Show "Start All" button only if session is 'Waiting'
+                if (session.status === 'Waiting') {
+                    const readyParticipants = session.participants.filter(p => p.status === 'Ready').length;
+                    const isButtonDisabled = readyParticipants === 0;
+                    
+                    header = `
+                        <div class="monitor-header">
+                            <h2>Waiting for Participants... (${readyParticipants} / ${session.participants.length} Ready)</h2>
+                            <button id="start-all-btn" class="btn success" ${isButtonDisabled ? 'disabled' : ''}>
+                                Start Session for All
+                            </button>
+                        </div>
+                    `;
+                } else {
+                     header = `
+                        <div class="monitor-header">
+                            <h2>Session Running</h2>
+                            <span class="join-code">Join Code: ${session.joinCode} (Locked)</span>
+                        </div>
+                    `;
+                }
+
+                let grid = `<div id="participant-grid" class="participant-grid">`;
+                session.participants.forEach(participant => {
+                    grid += App.createParticipantCardHTML(participant, session);
+                });
+                grid += `</div>`;
+                
+                canvas.innerHTML = header + grid;
+                
+                // Add listener for the start button if it exists
+                if (session.status === 'Waiting') {
+                    document.getElementById('start-all-btn').addEventListener('click', App.startSessionForAll);
+                }
+            },
+            
+            /**
+             * Starts the session for all participants
+             */
+            startSessionForAll: function() {
+                const session = AppState.liveSessions.find(s => s.id === AppState.selectedSessionId);
+                if (!session || session.status !== 'Waiting') return;
+                
+                session.status = 'Running';
+                
+                session.participants.forEach(p => {
+                    // Only start participants who are 'Ready'
+                    if (p.status === 'Ready') {
+                        p.status = 'Active';
+                        // Log the "Start" event
+                        App.logEvent(session.id, {
+                            type: 'START',
+                            participant: p.name,
+                            nodeTitle: session.nodes[p.nodeIndex].title,
+                            time: p.sessionTime
+                        });
+                    }
+                });
+                
+                App.showStatus(`Session "${session.title}" is now running!`);
+                App.renderMonitorView(); // Re-render to show "Running" header
+            },
+
+            /**
+             * Generates HTML for a single participant card
+             */
+            createParticipantCardHTML: function(participant, session) {
+                const { nodes, assets } = session;
+                const statusStyles = {
+                    Ready: { icon: ICONS.ready, class: 'status-ready' },
+                    Active: { icon: ICONS.active, class: 'status-active' },
+                    Inactive: { icon: ICONS.inactive, class: 'status-inactive' },
+                    Done: { icon: ICONS.done, class: 'status-done' }
+                };
+                const style = statusStyles[participant.status];
+                
+                // Gracefully handle if nodeIndex is out of bounds (e.g., session just ended)
+                if (!nodes[participant.nodeIndex]) {
+                     return `
+                        <div id="${participant.id}" class="participant-card">
+                            <div class="participant-card-content">
+                                <div class="participant-header">
+                                    <span class="participant-name">${participant.name}</span>
+                                    <span class="participant-status ${style.class}">
+                                        ${style.icon}
+                                        <span>${participant.status}</span>
+                                    </span>
+                                </div>
+                                <div class="participant-info">
+                                    <div class="info-item">
+                                        ${ICONS.clock}
+                                        <span>${App.formatTime(participant.sessionTime)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                const node = nodes[participant.nodeIndex];
+                
+                let videoName = "No Video";
+                if (node.video) {
+                    const videoAsset = assets.videos.find(v => v.id === node.video);
+                    if (videoAsset) {
+                        videoName = videoAsset.name;
+                    } else {
+                        videoName = "Video Asset Missing";
+                    }
+                }
+                
+                return `
+                    <div id="${participant.id}" class="participant-card">
+                        <div class="participant-card-content">
+                            <div class="participant-header">
+                                <span class="participant-name">${participant.name}</span>
+                                <span class="participant-status ${style.class}">
+                                    ${style.icon}
+                                    <span>${participant.status}</span>
+                                </span>
+                            </div>
+                            <div class="participant-info">
+                                <div class="info-item">
+                                    ${ICONS.progress}
+                                    <span>Node ${participant.nodeIndex + 1} of ${nodes.length}</span>
+                                </div>
+                                <div class="info-item">
+                                    ${ICONS.video}
+                                    <span title="${node.title}">${node.title}</span>
+                                </div>
+                                ${node.video ? `<div class="info-item"><span class="video-name" title="${videoName}">${videoName}</span></div>` : ''}
+                                <div class="info-item">
+                                    ${ICONS.clock}
+                                    <span>${App.formatTime(participant.sessionTime)}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            },
+            
+            /**
+             * Adds an event to the session log
+             */
+            logEvent: function(sessionId, eventData) {
+                const session = AppState.liveSessions.find(s => s.id === sessionId);
+                if (session) {
+                    session.sessionLog.push({
+                        timestamp: new Date().toISOString(),
+                        ...eventData
+                    });
+                }
+            },
+            
+            /**
+             * Starts the global simulation interval
+             */
+            startSimulation: function() {
+                if (AppState.simulationInterval) clearInterval(AppState.simulationInterval);
+                
+                AppState.simulationInterval = setInterval(() => {
+                    App.updateSimulation();
+                }, AppState.simulationIntervalSpeed);
+            },
+            
+            /**
+             * Updates the simulation for ALL live sessions
+             */
+            updateSimulation: function() {
+                AppState.liveSessions.forEach(session => {
+                    let needsListUpdate = false;
+                    let needsGridUpdate = false;
+                    
+                    // --- WAITING SESSION LOGIC ---
+                    if (session.status === 'Waiting') {
+                        // 1. Add new participants?
+                        if (session.participants.length < session.maxParticipants && Math.random() < 0.25) {
+                            session.participants.push({
+                                id: `p-${session.id}-${session.participants.length}`,
+                                name: `Participant ${session.participants.length + 1}`,
+                                status: 'Ready', // Join as Ready
+                                nodeIndex: 0,
+                                sessionTime: 0
+                            });
+                            needsListUpdate = true;
+                            if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                        }
+                        
+                        // 2. Randomly make "Ready" participants "Inactive" (simulating AFK)
+                        session.participants.forEach(p => {
+                            if (p.status === 'Ready' && Math.random() < 0.1) {
+                                p.status = 'Inactive';
+                                if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                            } else if (p.status === 'Inactive' && Math.random() < 0.3) {
+                                p.status = 'Ready';
+                                if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                            }
+                        });
+                    
+                    // --- RUNNING SESSION LOGIC ---
+                    } else if (session.status === 'Running') {
+                        // 2. Update existing participants
+                        session.participants.forEach(p => {
+                            if (p.status === 'Done') return;
+    
+                            // Don't advance time/logic for 'Ready' (late joiners) or 'Inactive'
+                            if (p.status !== 'Active') {
+                                if(p.status === 'Inactive' && Math.random() > 0.6) {
+                                    p.status = 'Active'; // Come back from inactive
+                                    if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                                }
+                                return; // Skip logic if not Active
+                            }
+                            
+                            // --- Is Active ---
+                            p.sessionTime += Math.floor(AppState.simulationIntervalSpeed / 1000);
+                            if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+    
+                            const rand = Math.random();
+                            
+                            // Randomly go inactive
+                            if (rand > 0.85) {
+                                p.status = 'Inactive';
+                                if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                                return; // Stop processing for this tick
+                            }
+    
+                            // Try to progress
+                            if (rand > 0.7) { // Slower progression
+                                const currentNode = session.nodes[p.nodeIndex];
+                                let nextNodeId = null;
+                                let nextNodeIndex = -1;
+        
+                                // Log the action on the *current* node before moving
+                                if (currentNode.choices && currentNode.choices.length > 0) {
+                                    const choice = currentNode.choices[Math.floor(Math.random() * currentNode.choices.length)];
+                                    App.logEvent(session.id, { 
+                                        type: 'ANSWER', 
+                                        participant: p.name, 
+                                        nodeTitle: currentNode.title, 
+                                        question: currentNode.question || 'N/A', 
+                                        choice: choice.label, 
+                                        correct: choice.correct, 
+                                        time: p.sessionTime 
+                                    });
+                                    nextNodeId = choice.target || currentNode.defaultNext;
+                                } else {
+                                    // Log a simple view event
+                                    App.logEvent(session.id, { 
+                                        type: 'VIEW', 
+                                        participant: p.name, 
+                                        nodeTitle: currentNode.title,
+                                        time: p.sessionTime 
+                                    });
+                                    nextNodeId = currentNode.defaultNext;
+                                }
+        
+                                // Now find the next node
+                                if (nextNodeId) {
+                                    nextNodeIndex = session.nodes.findIndex(n => n.id === nextNodeId);
+                                }
+        
+                                if (nextNodeIndex !== -1) {
+                                    p.nodeIndex = nextNodeIndex;
+                                } else { // No next node ID, or node not found
+                                    // Try to find an 'end' node
+                                    nextNodeIndex = session.nodes.findIndex(n => n.type === 'end');
+                                    if (nextNodeIndex !== -1) {
+                                        p.nodeIndex = nextNodeIndex;
+                                    } else { // No end node, just finish
+                                        p.status = 'Done';
+                                        App.logEvent(session.id, { type: 'FINISH', participant: p.name, time: p.sessionTime });
+                                    }
+                                }
+        
+                                // Check if the *new* node is an end node
+                                if (p.status !== 'Done' && session.nodes[p.nodeIndex].type === 'end') {
+                                    p.status = 'Done';
+                                    App.logEvent(session.id, { type: 'FINISH', participant: p.name, nodeTitle: session.nodes[p.nodeIndex].title, time: p.sessionTime });
+                                }
+                                
+                                if(session.id === AppState.selectedSessionId) needsGridUpdate = true;
+                            }
+                        });
+                    }
+
+                    if (needsListUpdate) App.renderSessionList();
+                    if (needsGridUpdate && AppState.currentView === 'monitor' && session.id === AppState.selectedSessionId) {
+                        // Re-render the whole monitor view to update button states, etc.
+                        App.renderMonitorView();
+                    }
+                });
+            },
+            
+            /**
+             * Generates and downloads a CSV file for the session
+             */
+            downloadSessionData: function(session) {
+                if (!session.sessionLog || session.sessionLog.length === 0) {
+                    App.showStatus("No data to download for this session.", true);
+                    return;
+                }
+                
+                let csvContent = "data:text/csv;charset=utf-8,";
+                // Define headers
+                const headers = ["Timestamp", "Participant", "Event Type", "Node Title", "Question", "Choice", "Was Correct", "Session Time (sec)"];
+                csvContent += headers.join(",") + "\r\n";
+                
+                // Add rows
+                session.sessionLog.forEach(log => {
+                    const row = [
+                        log.timestamp,
+                        `"${log.participant}"`,
+                        log.type,
+                        `"${log.nodeTitle || 'N/A'}"`,
+                        `"${(log.question || 'N/A').replace(/"/g, '""')}"`, // Escape quotes
+                        `"${(log.choice || 'N/A').replace(/"/g, '""')}"`,
+                        log.correct !== undefined ? log.correct : 'N/A',
+                        log.time
+                    ];
+                    csvContent += row.join(",") + "\r\n";
+                });
+                
+                // Create download link
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                const fileName = `${session.title.replace(/[^a-z0-9]/gi, '_')}_results.csv`;
+                link.setAttribute("download", fileName);
+                document.body.appendChild(link);
+                
+                link.click();
+                document.body.removeChild(link);
+            },
+
+            // --- Utilities ---
+            formatTime: function(totalSeconds) {
+                const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+                const seconds = (totalSeconds % 60).toString().padStart(2, '0');
+                return `${minutes}:${seconds}`;
+            },
+
+            showStatus: function(msg, isError = false) {
+                const status = document.getElementById('status');
+                if (!status) return; // Guard
+                
+                // Find or create status element
+                let statusEl = document.getElementById('status-toast');
+                if (!statusEl) {
+                    statusEl = document.createElement('div');
+                    statusEl.id = 'status-toast';
+                    statusEl.style.position = 'fixed';
+                    statusEl.style.bottom = '20px';
+                    statusEl.style.left = '50%';
+                    statusEl.style.transform = 'translateX(-50%)';
+                    statusEl.style.background = 'var(--text)';
+                    statusEl.style.color = '#fff';
+                    statusEl.style.padding = '12px 20px';
+                    statusEl.style.borderRadius = '8px';
+                    statusEl.style.zIndex = '1001';
+                    statusEl.style.boxShadow = 'var(--shadow-lg)';
+                    statusEl.style.transition = 'opacity 0.3s, transform 0.3s';
+                    statusEl.style.opacity = '0';
+                    statusEl.style.transform = 'translateX(-50%) translateY(10px)';
+                    document.body.appendChild(statusEl);
+                }
+                
+                statusEl.textContent = msg;
+                statusEl.style.background = isError ? 'var(--red)' : 'var(--text)';
+                
+                // Show
+                statusEl.style.opacity = '1';
+                statusEl.style.transform = 'translateX(-50%) translateY(0)';
+                
+                // Hide
+                setTimeout(function() { 
+                    statusEl.style.opacity = '0';
+                    statusEl.style.transform = 'translateX(-50%) translateY(10px)';
+                }, 3000);
+            }
+        };
+
+        // --- Initial Load ---
+        document.addEventListener('DOMContentLoaded', App.init);
+    </script>
+</body>
+</html>
